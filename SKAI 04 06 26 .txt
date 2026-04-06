@@ -271,12 +271,19 @@ if ($in->getMethod() === 'POST'
         $snapRunUuid = isset($snap['run_uuid']) ? preg_replace('/[^a-zA-Z0-9\-_.]/', '', (string)$snap['run_uuid']) : '';
         $snapAiPN = [];
         if (isset($snap['aiPredictedNumbers']) && is_array($snap['aiPredictedNumbers'])) {
-            foreach (array_slice($snap['aiPredictedNumbers'], 0, 5) as $apn) {
+            // Standard-lottery entries use comma-separated sets ("18,16,4,21,26"); daily entries
+            // are digit-only strings ("836").  Preserve commas/spaces for non-daily so MyLotto
+            // display can restore full-number balls instead of digit pills.
+            $_apnIsDaily  = ($snapPredMode === 'daily_digit');
+            $_apnPattern  = $_apnIsDaily ? '/[^0-9]/' : '/[^0-9,\s\-]/';
+            // Keep up to 5 sets for daily (single digit per position); up to 20 for standard.
+            $_apnLimit    = $_apnIsDaily ? 5 : 20;
+            foreach (array_slice($snap['aiPredictedNumbers'], 0, $_apnLimit) as $apn) {
                 if (is_array($apn)) {
                     $apnRank  = isset($apn['rank'])    ? (int)   $apn['rank']    : 0;
                     $apnScore = isset($apn['score'])   ? (float) $apn['score']   : 0.0;
-                    $apnVal   = isset($apn['values'])  ? preg_replace('/[^0-9]/', '', (string)$apn['values']) : '';
-                    $apnDisp  = isset($apn['display']) ? preg_replace('/[^0-9]/', '', (string)$apn['display']) : $apnVal;
+                    $apnVal   = isset($apn['values'])  ? preg_replace($_apnPattern, '', (string)$apn['values']) : '';
+                    $apnDisp  = isset($apn['display']) ? preg_replace($_apnPattern, '', (string)$apn['display']) : $apnVal;
                     if ($apnVal !== '') {
                         $snapAiPN[] = ['rank' => $apnRank, 'values' => $apnVal, 'score' => $apnScore, 'display' => $apnDisp];
                     }
@@ -49551,6 +49558,15 @@ document.addEventListener('DOMContentLoaded', function () {
       var _stdExtra = (window.skaiSaveExtraOrdered && window.skaiSaveExtraOrdered.length)
                     ? window.skaiSaveExtraOrdered.slice(0, 5)
                     : [];
+      // Fallback 1: full top-20 ranked pool from SKAI_TOP_MAIN (highest→lowest probability)
+      if (!_stdMain.length && window.SKAI_TOP_MAIN && window.SKAI_TOP_MAIN.length) {
+        var _topMainFb = window.SKAI_TOP_MAIN;
+        for (var _tmiFb = 0; _tmiFb < _topMainFb.length && _stdMain.length < 20; _tmiFb++) {
+          var _tmnFb = parseInt((_topMainFb[_tmiFb] && _topMainFb[_tmiFb].num != null) ? _topMainFb[_tmiFb].num : _topMainFb[_tmiFb], 10);
+          if (isFinite(_tmnFb)) { _stdMain.push(_tmnFb); }
+        }
+      }
+      // Fallback 2: first prediction-set combo (only 5 numbers; last resort)
       if (!_stdMain.length && window.SKAI_FINAL_PREDICTION_SETS && window.SKAI_FINAL_PREDICTION_SETS.length) {
         var _fps0 = window.SKAI_FINAL_PREDICTION_SETS[0] || {};
         _stdMain = Array.isArray(_fps0.main) ? _fps0.main.slice()
@@ -49910,9 +49926,9 @@ document.addEventListener('DOMContentLoaded', function () {
       // Use per-run snapshot (captured at skai:score:done time) so a concurrent
       // module's runCombo() clearing the shared global cannot corrupt this result.
       var mainNums  = (_snapMainNums && _snapMainNums.length)
-        ? _snapMainNums.slice()
+        ? _snapMainNums.slice(0, 20)
         : ((window.skaiSaveMainOrdered && window.skaiSaveMainOrdered.length)
-            ? window.skaiSaveMainOrdered.slice() : []);
+            ? window.skaiSaveMainOrdered.slice(0, 20) : []);
       try {
         if ((window.SKAI_META && (window.SKAI_META.isDaily || window.SKAI_META.isDailyDigitGame)) && window.SKAI_DAILY_CHOSEN_COMBOS && window.SKAI_DAILY_CHOSEN_COMBOS.length) {
           var _capDailyDisplays = [];
